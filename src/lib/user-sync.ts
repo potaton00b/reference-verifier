@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { currentUser } from '@clerk/nextjs/server';
+import { getOrCreateSubscription } from '@/lib/subscription';
 
 export async function syncUser() {
   const clerkUser = await currentUser();
@@ -30,6 +31,9 @@ export async function syncUser() {
       imageUrl: clerkUser.imageUrl,
     },
   });
+
+  // Ensure user has a subscription (defaults to FREE)
+  await getOrCreateSubscription(user.id);
 
   return user;
 }

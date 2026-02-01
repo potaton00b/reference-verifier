@@ -15,7 +15,15 @@ export default async function Home() {
           Validate your manuscript citations against source references with AI-powered precision.
         </p>
 
-        <div className="mt-10 flex justify-center gap-4">
+        <div className="mt-8">
+          <Link href="/pricing">
+            <Button variant="link" size="lg">
+              View Pricing →
+            </Button>
+          </Link>
+        </div>
+
+        <div className="mt-6 flex justify-center gap-4">
           {userId ? (
             <Link href="/dashboard">
               <Button size="lg">Go to Dashboard</Button>

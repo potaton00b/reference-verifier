@@ -11,6 +11,10 @@ export function Header() {
         </Link>
 
         <nav className="flex items-center gap-4">
+          <Link href="/pricing">
+            <Button variant="ghost">Pricing</Button>
+          </Link>
+
           <SignedOut>
             <SignInButton mode="modal">
               <Button variant="outline">Sign In</Button>
@@ -20,6 +24,9 @@ export function Header() {
           <SignedIn>
             <Link href="/dashboard">
               <Button variant="ghost">Dashboard</Button>
+            </Link>
+            <Link href="/billing">
+              <Button variant="ghost">Billing</Button>
             </Link>
             <UserButton afterSignOutUrl="/" />
           </SignedIn>

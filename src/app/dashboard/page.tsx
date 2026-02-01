@@ -5,6 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { getUsageStats } from '@/lib/usage-limits';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { AlertCircle } from 'lucide-react';
+import Link from 'next/link';
 
 export default async function DashboardPage() {
   const { userId } = await auth();
@@ -15,6 +19,7 @@ export default async function DashboardPage() {
 
   const user = await currentUser();
   const projectsResult = await getProjects();
+  const usageStats = await getUsageStats(userId);
 
   return (
     <div className="min-h-screen bg-background">
@@ -25,6 +30,37 @@ export default async function DashboardPage() {
         <p className="mt-2 text-muted-foreground">
           Dashboard for Reference Verifier
         </p>
+
+        {/* Usage Alert for FREE users near limits */}
+        {!usageStats.isPro && (
+          (usageStats.manuscripts.used >= (usageStats.manuscripts.limit as number) ||
+           usageStats.verifications.used >= (usageStats.verifications.limit as number)) ? (
+            <Alert className="mt-6 border-destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>Usage Limit Reached</AlertTitle>
+              <AlertDescription>
+                You've reached your monthly limit.
+                <Link href="/pricing" className="underline ml-1">
+                  Upgrade to PRO
+                </Link> for unlimited access.
+              </AlertDescription>
+            </Alert>
+          ) : (
+            usageStats.manuscripts.used >= (usageStats.manuscripts.limit as number) * 0.8 ||
+            usageStats.verifications.used >= (usageStats.verifications.limit as number) * 0.8
+          ) ? (
+            <Alert className="mt-6">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>Approaching Usage Limit</AlertTitle>
+              <AlertDescription>
+                You're using {usageStats.manuscripts.used}/{usageStats.manuscripts.limit} manuscripts and {usageStats.verifications.used}/{usageStats.verifications.limit} verifications this month.
+                <Link href="/pricing" className="underline ml-1">
+                  Upgrade to PRO
+                </Link> for unlimited access.
+              </AlertDescription>
+            </Alert>
+          ) : null
+        )}
 
         {/* Create New Project Form */}
         <Card className="mt-8">
