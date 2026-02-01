@@ -54,26 +54,39 @@ export async function POST(req: NextRequest) {
           const subscription = sessionWithSubscription.subscription as Stripe.Subscription;
 
           if (subscription && typeof subscription !== 'string') {
+            // Extract period dates from items.data[0]
+            const rawData = subscription as any;
+            const firstItem = rawData.items?.data?.[0];
+            const periodStart = firstItem?.current_period_start;
+            const periodEnd = firstItem?.current_period_end;
+
+            console.log('Checkout - Period start:', periodStart, 'Period end:', periodEnd);
+
+            const subscriptionData: any = {
+              userId: user.id,
+              stripeCustomerId: subscription.customer as string,
+              stripeSubscriptionId: subscription.id,
+              planTier: 'PRO',
+              status: 'ACTIVE',
+            };
+
+            // Only add dates if they exist and are valid
+            if (periodStart && typeof periodStart === 'number') {
+              subscriptionData.currentPeriodStart = new Date(periodStart * 1000);
+            }
+            if (periodEnd && typeof periodEnd === 'number') {
+              subscriptionData.currentPeriodEnd = new Date(periodEnd * 1000);
+            }
+
             // Update or create subscription in database
             await db.subscription.upsert({
               where: {
                 stripeSubscriptionId: subscription.id,
               },
-              create: {
-                userId: user.id,
-                stripeCustomerId: subscription.customer as string,
-                stripeSubscriptionId: subscription.id,
-                planTier: 'PRO',
-                status: 'ACTIVE',
-                currentPeriodStart: new Date((subscription as any).current_period_start * 1000),
-                currentPeriodEnd: new Date((subscription as any).current_period_end * 1000),
-              },
+              create: subscriptionData,
               update: {
-                stripeCustomerId: subscription.customer as string,
-                planTier: 'PRO',
-                status: 'ACTIVE',
-                currentPeriodStart: new Date((subscription as any).current_period_start * 1000),
-                currentPeriodEnd: new Date((subscription as any).current_period_end * 1000),
+                ...subscriptionData,
+                userId: undefined, // Don't update userId on update
               },
             });
           }
@@ -84,20 +97,36 @@ export async function POST(req: NextRequest) {
       case 'customer.subscription.updated': {
         const subscription = event.data.object as Stripe.Subscription;
 
+        // Extract period dates from items.data[0]
+        const rawData = subscription as any;
+        const firstItem = rawData.items?.data?.[0];
+        const periodStart = firstItem?.current_period_start;
+        const periodEnd = firstItem?.current_period_end;
+
+        console.log('Subscription updated - Period start:', periodStart, 'Period end:', periodEnd);
+
+        const updateData: any = {
+          status: subscription.status === 'active' ? 'ACTIVE' :
+                  subscription.status === 'canceled' ? 'CANCELED' :
+                  subscription.status === 'past_due' ? 'PAST_DUE' :
+                  subscription.status === 'unpaid' ? 'UNPAID' :
+                  subscription.status === 'trialing' ? 'TRIALING' : 'ACTIVE',
+          cancelAtPeriodEnd: rawData.cancel_at_period_end || false,
+        };
+
+        // Only update dates if they exist
+        if (periodStart && typeof periodStart === 'number') {
+          updateData.currentPeriodStart = new Date(periodStart * 1000);
+        }
+        if (periodEnd && typeof periodEnd === 'number') {
+          updateData.currentPeriodEnd = new Date(periodEnd * 1000);
+        }
+
         await db.subscription.update({
           where: {
             stripeSubscriptionId: subscription.id,
           },
-          data: {
-            status: subscription.status === 'active' ? 'ACTIVE' :
-                    subscription.status === 'canceled' ? 'CANCELED' :
-                    subscription.status === 'past_due' ? 'PAST_DUE' :
-                    subscription.status === 'unpaid' ? 'UNPAID' :
-                    subscription.status === 'trialing' ? 'TRIALING' : 'ACTIVE',
-            currentPeriodStart: new Date((subscription as any).current_period_start * 1000),
-            currentPeriodEnd: new Date((subscription as any).current_period_end * 1000),
-            cancelAtPeriodEnd: (subscription as any).cancel_at_period_end,
-          },
+          data: updateData,
         });
         break;
       }
