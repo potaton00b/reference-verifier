@@ -54,7 +54,8 @@ model Project {
 model Manuscript {
   id          String      @id @default(cuid())
   projectId   String
-  fileName    String
+  title       String?
+  fileName    String      @default("")
   fileType    FileType
   rawText     String?     @db.Text
   parseStatus ParseStatus @default(PENDING)

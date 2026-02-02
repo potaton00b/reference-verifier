@@ -1,0 +1,307 @@
+'use server';
+
+import { db } from '@/lib/db';
+import { getCurrentUser } from '@/lib/user-sync';
+import { revalidatePath } from 'next/cache';
+
+/**
+ * Get manuscript with all related data
+ */
+export async function getManuscript(manuscriptId: string) {
+  try {
+    const user = await getCurrentUser();
+
+    const manuscript = await db.manuscript.findFirst({
+      where: {
+        id: manuscriptId,
+        project: {
+          userId: user.id,
+        },
+      },
+      include: {
+        project: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        references: {
+          orderBy: { createdAt: 'asc' },
+        },
+        inTextCitations: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            citationLinks: {
+              include: {
+                referenceEntry: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!manuscript) {
+      return {
+        success: false,
+        error: 'Manuscript not found',
+      };
+    }
+
+    return {
+      success: true,
+      manuscript,
+    };
+  } catch (error) {
+    console.error('Error fetching manuscript:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to fetch manuscript',
+    };
+  }
+}
+
+/**
+ * Update reference entry
+ */
+export async function updateReference(
+  referenceId: string,
+  data: {
+    authors?: string | null;
+    title?: string | null;
+    journal?: string | null;
+    year?: number | null;
+    volume?: string | null;
+    issue?: string | null;
+    pages?: string | null;
+    doi?: string | null;
+    pmid?: string | null;
+    url?: string | null;
+  }
+) {
+  try {
+    const user = await getCurrentUser();
+
+    // Verify ownership
+    const reference = await db.referenceEntry.findFirst({
+      where: {
+        id: referenceId,
+        manuscript: {
+          project: {
+            userId: user.id,
+          },
+        },
+      },
+      include: {
+        manuscript: true,
+      },
+    });
+
+    if (!reference) {
+      return {
+        success: false,
+        error: 'Reference not found',
+      };
+    }
+
+    // Update reference
+    await db.referenceEntry.update({
+      where: { id: referenceId },
+      data: {
+        ...data,
+        // Convert empty strings to null
+        authors: data.authors?.trim() || null,
+        title: data.title?.trim() || null,
+        journal: data.journal?.trim() || null,
+        volume: data.volume?.trim() || null,
+        issue: data.issue?.trim() || null,
+        pages: data.pages?.trim() || null,
+        doi: data.doi?.trim() || null,
+        pmid: data.pmid?.trim() || null,
+        url: data.url?.trim() || null,
+      },
+    });
+
+    revalidatePath(`/manuscripts/${reference.manuscriptId}`);
+
+    return {
+      success: true,
+    };
+  } catch (error) {
+    console.error('Error updating reference:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to update reference',
+    };
+  }
+}
+
+/**
+ * Update citation
+ */
+export async function updateCitation(
+  citationId: string,
+  data: {
+    citationText?: string;
+    claimSnippet?: string;
+  }
+) {
+  try {
+    const user = await getCurrentUser();
+
+    // Verify ownership
+    const citation = await db.inTextCitation.findFirst({
+      where: {
+        id: citationId,
+        manuscript: {
+          project: {
+            userId: user.id,
+          },
+        },
+      },
+      include: {
+        manuscript: true,
+      },
+    });
+
+    if (!citation) {
+      return {
+        success: false,
+        error: 'Citation not found',
+      };
+    }
+
+    // Update citation
+    await db.inTextCitation.update({
+      where: { id: citationId },
+      data: {
+        citationText: data.citationText?.trim() || citation.citationText,
+        claimSnippet: data.claimSnippet?.trim() || citation.claimSnippet,
+      },
+    });
+
+    revalidatePath(`/manuscripts/${citation.manuscriptId}`);
+
+    return {
+      success: true,
+    };
+  } catch (error) {
+    console.error('Error updating citation:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to update citation',
+    };
+  }
+}
+
+/**
+ * Delete reference
+ */
+export async function deleteReference(referenceId: string) {
+  try {
+    const user = await getCurrentUser();
+
+    // Verify ownership
+    const reference = await db.referenceEntry.findFirst({
+      where: {
+        id: referenceId,
+        manuscript: {
+          project: {
+            userId: user.id,
+          },
+        },
+      },
+      include: {
+        manuscript: true,
+      },
+    });
+
+    if (!reference) {
+      return {
+        success: false,
+        error: 'Reference not found',
+      };
+    }
+
+    const manuscriptId = reference.manuscriptId;
+
+    // Delete reference and related citation links
+    await db.$transaction(async (tx) => {
+      await tx.citationLink.deleteMany({
+        where: { referenceEntryId: referenceId },
+      });
+
+      await tx.referenceEntry.delete({
+        where: { id: referenceId },
+      });
+    });
+
+    revalidatePath(`/manuscripts/${manuscriptId}`);
+
+    return {
+      success: true,
+    };
+  } catch (error) {
+    console.error('Error deleting reference:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to delete reference',
+    };
+  }
+}
+
+/**
+ * Delete citation
+ */
+export async function deleteCitation(citationId: string) {
+  try {
+    const user = await getCurrentUser();
+
+    // Verify ownership
+    const citation = await db.inTextCitation.findFirst({
+      where: {
+        id: citationId,
+        manuscript: {
+          project: {
+            userId: user.id,
+          },
+        },
+      },
+      include: {
+        manuscript: true,
+      },
+    });
+
+    if (!citation) {
+      return {
+        success: false,
+        error: 'Citation not found',
+      };
+    }
+
+    const manuscriptId = citation.manuscriptId;
+
+    // Delete citation and related links
+    await db.$transaction(async (tx) => {
+      await tx.citationLink.deleteMany({
+        where: { inTextCitationId: citationId },
+      });
+
+      await tx.inTextCitation.delete({
+        where: { id: citationId },
+      });
+    });
+
+    revalidatePath(`/manuscripts/${manuscriptId}`);
+
+    return {
+      success: true,
+    };
+  } catch (error) {
+    console.error('Error deleting citation:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to delete citation',
+    };
+  }
+}

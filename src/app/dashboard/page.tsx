@@ -106,22 +106,24 @@ export default async function DashboardPage() {
           {projectsResult.success && projectsResult.projects && projectsResult.projects.length > 0 ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {projectsResult.projects.map((project) => (
-                <Card key={project.id}>
-                  <CardHeader>
-                    <CardTitle>{project.name}</CardTitle>
-                    {project.description && (
-                      <CardDescription>{project.description}</CardDescription>
-                    )}
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-sm text-muted-foreground space-y-1">
-                      <p>Manuscripts: {project._count.manuscripts}</p>
-                      <p>
-                        Created: {new Date(project.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
+                <Link key={project.id} href={`/projects/${project.id}`}>
+                  <Card className="cursor-pointer transition-all hover:shadow-lg hover:border-primary">
+                    <CardHeader>
+                      <CardTitle>{project.name}</CardTitle>
+                      {project.description && (
+                        <CardDescription>{project.description}</CardDescription>
+                      )}
+                    </CardHeader>
+                    <CardContent>
+                      <div className="text-sm text-muted-foreground space-y-1">
+                        <p>Manuscripts: {project._count.manuscripts}</p>
+                        <p>
+                          Created: {new Date(project.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
               ))}
             </div>
           ) : (
