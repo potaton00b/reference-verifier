@@ -40,7 +40,7 @@ export async function parseManuscriptInBackground(manuscriptId: string): Promise
     const parseResult = await Promise.race([
       parseManuscript(manuscript.rawText),
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Parse timeout after 4 minutes')), 240000)
+        setTimeout(() => reject(new Error('Parse timeout after 10 minutes')), 600000)
       ),
     ]);
 
@@ -53,7 +53,10 @@ export async function parseManuscriptInBackground(manuscriptId: string): Promise
     console.log(`[Background Parser] Links: ${parseResult.links.length}`);
 
     // Save results to database in a transaction
+    // Increased timeout to 30s to handle large manuscripts (default is 5s)
     await db.$transaction(async (tx) => {
+      console.log(`[Background Parser] Saving to database: ${parseResult.references.length} refs, ${parseResult.citations.length} citations...`);
+
       // Create ReferenceEntry records
       const createdRefs = await Promise.all(
         parseResult.references.map((ref) =>
@@ -118,6 +121,9 @@ export async function parseManuscriptInBackground(manuscriptId: string): Promise
           },
         },
       });
+    }, {
+      maxWait: 30000, // Wait up to 30s to start transaction
+      timeout: 30000, // Transaction can run for up to 30s (default is 5s)
     });
 
     console.log(`[Background Parser] ✓ Successfully saved results to database`);

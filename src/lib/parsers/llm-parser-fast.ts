@@ -1,7 +1,6 @@
 import { getOpenAIClient, callOpenAIWithRetry } from './openai-client';
 import type { ParseResult } from './index';
 import type { ReferenceEntry, InTextCitation } from '@prisma/client';
-import { z } from 'zod';
 
 const MAX_CHARS = 400_000; // Input limit: 400K characters (~120K tokens)
 
@@ -10,21 +9,28 @@ const MAX_CHARS = 400_000; // Input limit: 400K characters (~120K tokens)
  * Falls back to last 80K chars if section not found
  */
 function extractReferencesSection(rawText: string): string {
+  console.log('[extractReferencesSection] Starting reference section extraction...');
+
   const headingRegex = /(?:\n|^)\s*(references|bibliography|literature cited|works cited)\s*\n/i;
   const m = rawText.match(headingRegex);
 
   if (!m || m.index == null) {
-    // Fallback: use last 80K chars (likely contains references)
-    return rawText.slice(Math.max(0, rawText.length - 80_000));
+    console.log('[extractReferencesSection] ⚠️  No references heading found, using fallback (last 80K chars)');
+    const fallback = rawText.slice(Math.max(0, rawText.length - 80_000));
+    console.log(`[extractReferencesSection] Fallback section length: ${fallback.length} chars`);
+    return fallback;
   }
 
   const start = m.index + m[0].length;
-  return rawText.slice(start).trim();
+  const section = rawText.slice(start).trim();
+  console.log(`[extractReferencesSection] ✓ Found references section at position ${m.index}`);
+  console.log(`[extractReferencesSection] Section length: ${section.length} chars`);
+  return section;
 }
 
 /**
  * FAST single-stage LLM parser
- * Does extraction AND linking in ONE API call (much faster than two-stage)
+ * New approach: Get plain text references, then convert each to JSON individually
  */
 export async function parseLLMFast(rawText: string): Promise<ParseResult> {
   if (rawText.length > MAX_CHARS) {
@@ -35,43 +41,37 @@ export async function parseLLMFast(rawText: string): Promise<ParseResult> {
   }
 
   const startTime = Date.now();
+  console.log('\n========================================');
   console.log('[Fast LLM Parser] Starting TWO-STAGE parse...');
-  console.log('[Fast LLM Parser] Stage 1: Extract references');
-  console.log('[Fast LLM Parser] Stage 2: Extract citations for each reference\n');
+  console.log('[Fast LLM Parser] Stage 1: Extract plain text references');
+  console.log('[Fast LLM Parser] Stage 1.5: Convert each reference to JSON + Extract citations (PARALLEL)');
+  console.log('[Fast LLM Parser] No Stage 2 needed - citations extracted per reference!');
+  console.log('========================================\n');
 
   try {
     const openai = getOpenAIClient();
 
     // ========================================
-    // STAGE 1: Extract ONLY the references
+    // STAGE 1: Extract references as PLAIN TEXT
     // ========================================
-    console.log('\n=== STAGE 1: EXTRACT REFERENCES ===');
+    console.log('=== STAGE 1: EXTRACT PLAIN TEXT REFERENCES ===');
 
-    // Extract only the references section to prevent hallucination
     const referencesSection = extractReferencesSection(rawText);
-    console.log(`References section length: ${referencesSection.length} chars`);
+    console.log(`[Stage 1] References section extracted: ${referencesSection.length} chars`);
 
     const stage1Prompt = `Extract ONLY the numbered references from this References/Bibliography section.
 
-OUTPUT FORMAT (strict JSON):
-{
-  "references": [
-    {
-      "referenceNumber": 1,
-      "authors": "Author names or null",
-      "title": "Title or null",
-      "journal": "Journal or null",
-      "year": 2020,
-      "volume": "1",
-      "issue": "2",
-      "pages": "1-10",
-      "doi": "10.xxx/xxx",
-      "pmid": "12345",
-      "url": "https://...",
-      "rawText": "Complete original reference text (required)"
-    }
-  ]
-}
+Return them as a PLAIN TEXT LIST, one per line, in this format:
+
+REF_START
+1
+Complete original reference text here...
+REF_END
+
+REF_START
+2
+Complete original reference text here...
+REF_END
 
 CRITICAL RULES:
 1. Extract ONLY numbered references that appear in the text below
@@ -79,15 +79,16 @@ CRITICAL RULES:
 3. Do NOT add references from your training data or knowledge
 4. Only include references that appear verbatim in the text
 5. Extract EVERY numbered reference - do not skip any
-6. Include the reference number (1, 2, 3, etc.)
-7. Use null for missing fields
-8. Output ONLY valid JSON
-9. The rawText field MUST be an exact copy from the text below
+6. If numbering skips (e.g., 1, 2, 5), keep the skip - do NOT fill missing numbers
+7. Each reference must start with REF_START and end with REF_END
+8. Put the reference NUMBER on its own line after REF_START
+9. Put the complete original reference text on the following lines
+10. Do NOT format as JSON - just plain text with the markers
 
 REFERENCES SECTION:
 ${referencesSection}`;
 
-    console.log(`Calling OpenAI API for references...`);
+    console.log('[Stage 1] Calling OpenAI API for plain text references...');
     const stage1Start = Date.now();
 
     const stage1Response = await callOpenAIWithRetry(() =>
@@ -96,266 +97,348 @@ ${referencesSection}`;
         messages: [
           {
             role: 'system',
-            content: 'Extract numbered references from the References/Bibliography section. Output only valid JSON.',
+            content: 'Extract numbered references from the References/Bibliography section as plain text. Use REF_START and REF_END markers.',
           },
           {
             role: 'user',
             content: stage1Prompt,
           },
         ],
-        response_format: { type: 'json_object' },
+        reasoning_effort: 'low', // GPT-5-mini: use low reasoning for faster, focused extraction
         max_completion_tokens: 32000,
       })
     );
 
     const stage1Duration = Date.now() - stage1Start;
-    console.log(`Stage 1 completed in ${stage1Duration}ms (${(stage1Duration/1000).toFixed(1)}s)`);
-    console.log(`Tokens used: ${stage1Response.usage?.total_tokens || 'unknown'}`);
+    console.log(`[Stage 1] ✓ API call completed in ${stage1Duration}ms (${(stage1Duration/1000).toFixed(1)}s)`);
+    console.log(`[Stage 1] Tokens used: ${stage1Response.usage?.total_tokens || 'unknown'}`);
 
     const stage1Content = stage1Response.choices[0].message.content;
     if (!stage1Content) {
       throw new Error('Stage 1: OpenAI returned empty response');
     }
 
-    console.log(`Response length: ${stage1Content.length} chars`);
-    console.log(`Response preview: ${stage1Content.substring(0, 300)}...\n`);
+    console.log(`[Stage 1] Response length: ${stage1Content.length} chars`);
+    console.log(`[Stage 1] ===== FULL GPT RESPONSE (Stage 1) =====`);
+    console.log(stage1Content);
+    console.log(`[Stage 1] ===== END GPT RESPONSE =====\n`);
 
-    // Parse Stage 1 results
-    let stage1Parsed;
-    try {
-      stage1Parsed = JSON.parse(stage1Content);
-    } catch (jsonError: any) {
-      console.error('\n❌ JSON PARSE ERROR:');
-      console.error(`Error: ${jsonError.message}`);
-      console.error(`\nInvalid JSON at position ${jsonError.message.match(/position (\d+)/)?.[1] || 'unknown'}`);
-      console.error(`\nShowing context around error (if position known):`);
+    // Parse plain text references
+    console.log('[Stage 1] Parsing plain text references...');
+    const refMatches = stage1Content.matchAll(/REF_START\s*(\d+)\s*([\s\S]*?)REF_END/g);
+    const plainTextRefs = Array.from(refMatches).map(match => ({
+      referenceNumber: parseInt(match[1]),
+      rawText: match[2].trim()
+    }));
 
-      const match = jsonError.message.match(/position (\d+)/);
-      if (match) {
-        const pos = parseInt(match[1]);
-        const start = Math.max(0, pos - 200);
-        const end = Math.min(stage1Content.length, pos + 200);
-        console.error(`\n...${stage1Content.substring(start, end)}...`);
-        console.error(`   ${' '.repeat(Math.min(200, pos - start))}^ ERROR HERE`);
-      }
+    console.log(`[Stage 1] ✓ Extracted ${plainTextRefs.length} plain text references`);
 
-      throw new Error(`Stage 1 JSON parse error: ${jsonError.message}`);
-    }
-
-    if (!stage1Parsed.references || !Array.isArray(stage1Parsed.references)) {
-      throw new Error('Stage 1: No references array in response');
+    if (plainTextRefs.length === 0) {
+      console.log('[Stage 1] ⚠️  WARNING: No references extracted!');
+      console.log('[Stage 1] Full response:');
+      console.log(stage1Content);
+    } else {
+      console.log(`[Stage 1] First reference: #${plainTextRefs[0].referenceNumber}`);
+      console.log(`[Stage 1] First reference text (first 100 chars): ${plainTextRefs[0].rawText.substring(0, 100)}...`);
     }
 
     // Post-validation: Filter out hallucinated references
-    // Only keep references whose rawText actually appears in the references section
+    console.log('[Stage 1] Post-validation: Checking for hallucinations...');
     const referencesSectionNorm = referencesSection.replace(/\s+/g, ' ').toLowerCase();
-    const unfilteredCount = stage1Parsed.references.length;
+    const unfilteredCount = plainTextRefs.length;
 
-    const references = stage1Parsed.references.filter((r: any) => {
-      if (!r?.rawText) return false;
+    const validatedRefs = plainTextRefs.filter((r) => {
+      if (!r?.rawText) {
+        console.log(`[Stage 1 Validation] ❌ Ref #${r.referenceNumber}: No rawText`);
+        return false;
+      }
 
-      // Normalize the rawText and check if it appears in the references section
       const norm = String(r.rawText).replace(/\s+/g, ' ').toLowerCase();
       const snippet = norm.slice(0, Math.min(norm.length, 80));
+      const isValid = referencesSectionNorm.includes(snippet);
 
-      return referencesSectionNorm.includes(snippet);
+      if (!isValid) {
+        console.log(`[Stage 1 Validation] ❌ Ref #${r.referenceNumber}: Not found in source (hallucination)`);
+        console.log(`[Stage 1 Validation]    Snippet checked: ${snippet.substring(0, 60)}...`);
+      }
+
+      return isValid;
     });
 
-    if (unfilteredCount !== references.length) {
-      console.log(`⚠ Filtered out ${unfilteredCount - references.length} hallucinated references`);
+    if (unfilteredCount !== validatedRefs.length) {
+      console.log(`[Stage 1] ⚠️  Filtered out ${unfilteredCount - validatedRefs.length} hallucinated references`);
     }
-    console.log(`✓ Stage 1: Extracted ${references.length} references (${unfilteredCount} before filtering)\n`);
+    console.log(`[Stage 1] ✓ ${validatedRefs.length} references validated (${unfilteredCount} before filtering)\n`);
 
     // ========================================
-    // STAGE 2: Extract citations for each reference
+    // STAGE 1.5: Convert each reference to JSON + Extract citations (IN PARALLEL)
     // ========================================
-    console.log('\n=== STAGE 2: EXTRACT CITATIONS ===');
+    console.log('=== STAGE 1.5: CONVERT REFERENCES & EXTRACT CITATIONS (PARALLEL) ===');
+    console.log(`[Stage 1.5] Processing ${validatedRefs.length} references...\n`);
+    console.log(`[Stage 1.5] For each reference, making 2 parallel API calls:`);
+    console.log(`[Stage 1.5]   1. Convert reference to JSON`);
+    console.log(`[Stage 1.5]   2. Extract citations for this reference\n`);
 
-    const stage2Prompt = `For this manuscript, find ALL in-text citations and their claims.
+    const stage15Start = Date.now();
+    const BATCH_SIZE = 20; // Process 20 references at a time (increased from 10)
+    const references = [];
+    const allCitations: any[] = [];
 
-The manuscript has ${references.length} references total (numbered 1-${references.length}).
+    // Process references in batches for parallel execution
+    for (let batchStart = 0; batchStart < validatedRefs.length; batchStart += BATCH_SIZE) {
+      const batchEnd = Math.min(batchStart + BATCH_SIZE, validatedRefs.length);
+      const batch = validatedRefs.slice(batchStart, batchEnd);
 
-For EACH in-text citation you find:
-1. Extract the citation text (e.g., "[1]", "(Smith 2020)", etc.)
-2. Extract 1-2 sentences around it as the claim
-3. Determine which reference number it links to
+      console.log(`[Stage 1.5] Processing batch ${Math.floor(batchStart / BATCH_SIZE) + 1}/${Math.ceil(validatedRefs.length / BATCH_SIZE)} (refs ${batchStart + 1}-${batchEnd})...`);
+
+      const batchStart_time = Date.now();
+
+      // Process all references in this batch in parallel
+      // Each reference gets TWO parallel API calls
+      const batchPromises = batch.map(async (plainRef) => {
+        // API Call 1: Convert reference to JSON
+        const convertPrompt = `Convert this single reference to structured JSON format.
+
+REFERENCE TEXT:
+${plainRef.rawText}
+
+OUTPUT FORMAT (strict JSON):
+{
+  "authors": "Author names or null",
+  "title": "Title or null",
+  "journal": "Journal or null",
+  "year": 2020,
+  "volume": "1",
+  "issue": "2",
+  "pages": "1-10",
+  "doi": "10.xxx/xxx",
+  "pmid": "12345",
+  "url": "https://..."
+}
+
+RULES:
+1. Extract all available fields from the reference text
+2. Use null for missing fields
+3. Year must be a number or null
+4. Output ONLY valid JSON
+5. Do NOT add information not present in the reference text`;
+
+        // API Call 2: Extract citations for this reference
+        const citationsPrompt = `TASK: Find ALL in-text citations in this manuscript that reference #${plainRef.referenceNumber}. JUST DO IT - DO NOT ASK FOR CONFIRMATION.
+
+REFERENCE #${plainRef.referenceNumber}:
+${plainRef.rawText}
+
+Look for citations like:
+- [${plainRef.referenceNumber}] (numbered style)
+- (Author, ${plainRef.year || 'year'}) (APA style)
+- Author (${plainRef.year || 'year'}) (author-year style)
+- Superscript ${plainRef.referenceNumber}
+
+For EACH citation found, extract the 1-2 sentence claim around it.
 
 OUTPUT FORMAT (strict JSON):
 {
   "citations": [
     {
-      "citationText": "[1]",
-      "claimSnippet": "1-2 sentences with the citation.",
-      "charPosition": 100,
+      "citationText": "[${plainRef.referenceNumber}]",
+      "claimSnippet": "The 1-2 sentences surrounding this citation that describe the claim being made.",
+      "charPosition": 0,
       "paragraph": 0,
-      "citationType": "numbered",
-      "linkedReferenceNumber": 1
+      "citationType": "numbered"
     }
   ]
 }
 
 CRITICAL RULES:
-1. Find EVERY in-text citation (e.g., [1], [2,3], (Smith 2020))
-2. Keep claimSnippet to 1-2 sentences ONLY
-3. linkedReferenceNumber should be the reference number (1-${references.length})
-4. For multiple citations like [1,2,3], create separate entries
-5. Output ONLY valid JSON
+1. PROCEED IMMEDIATELY - Do NOT ask for confirmation or clarification
+2. Find EVERY occurrence of citations to reference #${plainRef.referenceNumber}
+3. claimSnippet MUST include 1-2 complete sentences around the citation
+4. Estimate charPosition and paragraph (approximate is fine)
+5. If no citations found, return empty array: {"citations": []}
+6. Output ONLY valid JSON - no explanations, no questions
+7. EXTRACT ALL CITATIONS NOW
 
 MANUSCRIPT:
 ${rawText}`;
 
-    console.log(`Calling OpenAI API for citations...`);
-    const stage2Start = Date.now();
+        try {
+          // Make both API calls in parallel
+          const [convertResponse, citationsResponse] = await Promise.all([
+            callOpenAIWithRetry(() =>
+              openai.chat.completions.create({
+                model: 'gpt-5-mini',
+                messages: [
+                  {
+                    role: 'system',
+                    content: 'Convert a single reference to structured JSON. Output only valid JSON.',
+                  },
+                  {
+                    role: 'user',
+                    content: convertPrompt,
+                  },
+                ],
+                response_format: { type: 'json_object' },
+                reasoning_effort: 'low',
+                max_completion_tokens: 1000,
+              })
+            ),
+            callOpenAIWithRetry(() =>
+              openai.chat.completions.create({
+                model: 'gpt-5-mini',
+                messages: [
+                  {
+                    role: 'system',
+                    content: 'Extract in-text citations for a specific reference. Output only valid JSON.',
+                  },
+                  {
+                    role: 'user',
+                    content: citationsPrompt,
+                  },
+                ],
+                response_format: { type: 'json_object' },
+                reasoning_effort: 'low',
+                max_completion_tokens: 8000,
+              })
+            ),
+          ]);
 
-    const stage2Response = await callOpenAIWithRetry(() =>
-      openai.chat.completions.create({
-        model: 'gpt-5-mini',
-        messages: [
-          {
-            role: 'system',
-            content: 'Extract in-text citations with 1-2 sentence claims. Output only valid JSON.',
-          },
-          {
-            role: 'user',
-            content: stage2Prompt,
-          },
-        ],
-        response_format: { type: 'json_object' },
-        max_completion_tokens: 32000,
-      })
-    );
+          // Parse reference JSON
+          const refContent = convertResponse.choices[0].message.content;
+          if (!refContent) {
+            console.log(`[Stage 1.5] ⚠️  Ref #${plainRef.referenceNumber}: Empty reference response, skipping`);
+            return { reference: null, citations: [] };
+          }
 
-    const stage2Duration = Date.now() - stage2Start;
-    console.log(`Stage 2 completed in ${stage2Duration}ms (${(stage2Duration/1000).toFixed(1)}s)`);
-    console.log(`Tokens used: ${stage2Response.usage?.total_tokens || 'unknown'}`);
+          const parsedRef = JSON.parse(refContent);
+          const structuredRef = {
+            referenceNumber: plainRef.referenceNumber,
+            authors: parsedRef.authors || null,
+            title: parsedRef.title || null,
+            journal: parsedRef.journal || null,
+            year: parsedRef.year || null,
+            volume: parsedRef.volume || null,
+            issue: parsedRef.issue || null,
+            pages: parsedRef.pages || null,
+            doi: parsedRef.doi || null,
+            pmid: parsedRef.pmid || null,
+            url: parsedRef.url || null,
+            rawText: plainRef.rawText,
+          };
 
-    const stage2Content = stage2Response.choices[0].message.content;
-    if (!stage2Content) {
-      throw new Error('Stage 2: OpenAI returned empty response');
+          // Parse citations JSON
+          const citContent = citationsResponse.choices[0].message.content;
+          let refCitations: any[] = [];
+          if (citContent) {
+            try {
+              const parsedCit = JSON.parse(citContent);
+              if (parsedCit.citations && Array.isArray(parsedCit.citations)) {
+                refCitations = parsedCit.citations.map((cit: any) => ({
+                  ...cit,
+                  linkedReferenceNumber: plainRef.referenceNumber,
+                }));
+              }
+            } catch (citError) {
+              console.log(`[Stage 1.5] ⚠️  Ref #${plainRef.referenceNumber}: Failed to parse citations JSON`);
+            }
+          }
+
+          console.log(`[Stage 1.5] ✓ Ref #${plainRef.referenceNumber}: Converted + found ${refCitations.length} citations`);
+
+          return { reference: structuredRef, citations: refCitations };
+
+        } catch (error) {
+          console.error(`[Stage 1.5] ❌ Failed to process Ref #${plainRef.referenceNumber}:`, error);
+          return { reference: null, citations: [] };
+        }
+      });
+
+      // Wait for all references in this batch to complete
+      const batchResults = await Promise.all(batchPromises);
+
+      // Add successful conversions to arrays
+      for (const result of batchResults) {
+        if (result.reference !== null) {
+          references.push(result.reference);
+        }
+        if (result.citations.length > 0) {
+          allCitations.push(...result.citations);
+        }
+      }
+
+      const batchDuration = Date.now() - batchStart_time;
+      console.log(`[Stage 1.5] Batch ${Math.floor(batchStart / BATCH_SIZE) + 1} completed in ${batchDuration}ms (${(batchDuration/1000).toFixed(1)}s)`);
+      console.log(`[Stage 1.5]   Refs processed: ${references.length}, Citations found: ${allCitations.length}\n`);
     }
 
-    console.log(`Response length: ${stage2Content.length} chars\n`);
+    const stage15Duration = Date.now() - stage15Start;
+    console.log(`[Stage 1.5] ✓ All batches completed in ${stage15Duration}ms (${(stage15Duration/1000).toFixed(1)}s)`);
+    console.log(`[Stage 1.5] Successfully processed:`);
+    console.log(`[Stage 1.5]   References: ${references.length}/${validatedRefs.length}`);
+    console.log(`[Stage 1.5]   Citations: ${allCitations.length}\n`);
 
-    // Parse Stage 2 results
-    let stage2Parsed;
-    try {
-      stage2Parsed = JSON.parse(stage2Content);
-    } catch (jsonError: any) {
-      console.error('\n❌ Stage 2 JSON PARSE ERROR:', jsonError.message);
-      throw new Error(`Stage 2 JSON parse error: ${jsonError.message}`);
+    // Print sample references
+    if (references.length > 0) {
+      console.log(`[Stage 1.5] Sample converted references:`);
+      for (let i = 0; i < Math.min(3, references.length); i++) {
+        const ref = references[i];
+        const citCount = allCitations.filter(c => c.linkedReferenceNumber === ref.referenceNumber).length;
+        console.log(`  Ref #${ref.referenceNumber}: ${ref.authors} (${ref.year}) - ${citCount} citations`);
+        console.log(`    Title: ${ref.title?.substring(0, 60)}...`);
+      }
+      console.log('');
     }
 
-    if (!stage2Parsed.citations || !Array.isArray(stage2Parsed.citations)) {
-      throw new Error('Stage 2: No citations array in response');
-    }
-
-    const citations = stage2Parsed.citations;
-    console.log(`✓ Stage 2: Extracted ${citations.length} citations\n`);
+    const citations = allCitations;
 
     // ========================================
-    // Combine results
+    // FINAL RESULTS
     // ========================================
-    console.log(`\n=== EXTRACTION RESULTS ===`);
-    console.log(`✓ References extracted: ${references.length}`);
-    console.log(`✓ Citations extracted: ${citations.length}`);
+    const totalDuration = Date.now() - startTime;
+    console.log('========================================');
+    console.log('=== PARSING COMPLETE ===');
+    console.log(`[Results] ✓ References extracted: ${references.length}`);
+    console.log(`[Results] ✓ Citations extracted: ${citations.length}`);
+    console.log(`[Results] Total time: ${totalDuration}ms (${(totalDuration/1000).toFixed(1)}s)`);
+    console.log(`[Results]   Stage 1: ${stage1Duration}ms (plain text extraction)`);
+    console.log(`[Results]   Stage 1.5: ${stage15Duration}ms (JSON + citations in parallel)`);
 
     if (references.length > 0) {
-      console.log(`\nFirst reference:`);
+      console.log(`\n[Results] Sample reference:`);
       const firstRef = references[0];
       console.log(`  #${firstRef.referenceNumber}: ${firstRef.authors}`);
       console.log(`  Title: ${firstRef.title}`);
       console.log(`  Year: ${firstRef.year}`);
+      console.log(`  Journal: ${firstRef.journal}`);
     }
 
     if (citations.length > 0) {
-      console.log(`\nFirst citation:`);
+      console.log(`\n[Results] Sample citation:`);
       const firstCit = citations[0];
       console.log(`  Citation: ${firstCit.citationText}`);
       console.log(`  Links to ref #${firstCit.linkedReferenceNumber}`);
       console.log(`  Claim: ${firstCit.claimSnippet?.substring(0, 80)}...`);
     }
 
-    const duration = Date.now() - startTime;
-    console.log(`\n[Fast LLM Parser] ✓ Completed in ${duration}ms (${(duration/1000).toFixed(1)}s)`);
-    console.log(`  Stage 1 (refs): ${stage1Duration}ms`);
-    console.log(`  Stage 2 (cites): ${stage2Duration}ms`);
-    console.log(`=========================\n`);
+    console.log('========================================\n');
 
     // Convert to ParseResult format
     return convertTwoStageToParseResult(references, citations);
 
   } catch (error) {
-    console.error('[Fast LLM Parser] Error:', error);
+    console.error('\n========================================');
+    console.error('[Fast LLM Parser] ❌ ERROR:', error);
+    console.error('========================================\n');
     throw error;
   }
-}
-
-/**
- * Convert fast parser output to ParseResult format
- */
-function convertToParseResult(data: any): ParseResult {
-  const references: Partial<ReferenceEntry>[] = data.references.map(
-    (ref: any, index: number) => ({
-      authors: ref.authors,
-      title: ref.title,
-      journal: ref.journal,
-      year: ref.year,
-      volume: ref.volume,
-      issue: ref.issue,
-      pages: ref.pages,
-      doi: ref.doi,
-      pmid: ref.pmid,
-      url: ref.url,
-      rawText: ref.rawText,
-      metadata: {
-        parser: 'llm-fast',
-        originalIndex: index,
-      },
-    })
-  );
-
-  const citations: Partial<InTextCitation>[] = data.citations.map((cit: any) => ({
-    citationText: cit.citationText,
-    claimSnippet: cit.claimSnippet,
-    location: {
-      charPosition: cit.charPosition,
-      paragraph: cit.paragraph,
-    },
-    metadata: {
-      parser: 'llm-fast',
-      patternMatched: cit.citationType,
-      linkingStatus: cit.linkedReferenceIndex !== null ? 'linked' : 'unlinked',
-    },
-  }));
-
-  // Create links from linkedReferenceIndex
-  const links = data.citations
-    .map((cit: any, citIndex: number) => {
-      if (cit.linkedReferenceIndex !== null && cit.linkedReferenceIndex >= 0) {
-        return {
-          citationIndex: citIndex,
-          referenceIndex: cit.linkedReferenceIndex,
-          confidence: 1.0,
-        };
-      }
-      return null;
-    })
-    .filter((link: any) => link !== null);
-
-  const parseStatus = determineParseStatus(references.length, citations.length);
-
-  return {
-    references,
-    citations,
-    links,
-    parseStatus,
-  };
 }
 
 /**
  * Convert two-stage extraction results to ParseResult format
  */
 function convertTwoStageToParseResult(references: any[], citations: any[]): ParseResult {
+  console.log('[convertTwoStageToParseResult] Converting to ParseResult format...');
+
   // Convert references
   const convertedRefs: Partial<ReferenceEntry>[] = references.map(
     (ref: any, index: number) => ({
@@ -371,7 +454,7 @@ function convertTwoStageToParseResult(references: any[], citations: any[]): Pars
       url: ref.url,
       rawText: ref.rawText,
       metadata: {
-        parser: 'llm-fast-two-stage',
+        parser: 'llm-fast-two-stage-plaintext',
         originalIndex: index,
         referenceNumber: ref.referenceNumber,
       },
@@ -387,7 +470,7 @@ function convertTwoStageToParseResult(references: any[], citations: any[]): Pars
       paragraph: cit.paragraph || 0,
     },
     metadata: {
-      parser: 'llm-fast-two-stage',
+      parser: 'llm-fast-two-stage-plaintext',
       patternMatched: cit.citationType || 'numbered',
       linkedReferenceNumber: cit.linkedReferenceNumber,
     },
@@ -425,6 +508,9 @@ function convertTwoStageToParseResult(references: any[], citations: any[]): Pars
   });
 
   const parseStatus = determineParseStatus(convertedRefs.length, convertedCits.length);
+
+  console.log(`[convertTwoStageToParseResult] ✓ Conversion complete`);
+  console.log(`[convertTwoStageToParseResult] Parse status: ${parseStatus}`);
 
   return {
     references: convertedRefs,
