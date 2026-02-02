@@ -10,8 +10,12 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ChevronLeft, AlertCircle, AlertTriangle } from 'lucide-react';
 
-export default async function ManuscriptPage({ params }: { params: { id: string } }) {
-  const result = await getManuscript(params.id);
+// Force dynamic rendering to prevent caching issues
+export const dynamic = 'force-dynamic';
+
+export default async function ManuscriptPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const result = await getManuscript(id);
 
   if (!result.success || !result.manuscript) {
     notFound();

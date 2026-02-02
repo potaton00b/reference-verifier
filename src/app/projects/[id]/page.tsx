@@ -7,8 +7,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Separator } from '@/components/ui/separator';
 import { FileText, Calendar } from 'lucide-react';
 
-export default async function ProjectPage({ params }: { params: { id: string } }) {
-  const result = await getProject(params.id);
+// Force dynamic rendering to prevent caching issues with different projects
+export const dynamic = 'force-dynamic';
+
+export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const result = await getProject(id);
 
   if (!result.success || !result.project) {
     notFound();

@@ -10,6 +10,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 
+// Force dynamic rendering
+export const dynamic = 'force-dynamic';
+
 export default async function DashboardPage() {
   const { userId } = await auth();
 
@@ -120,6 +123,7 @@ export default async function DashboardPage() {
                         <p>
                           Created: {new Date(project.createdAt).toLocaleDateString()}
                         </p>
+                        <p className="text-xs font-mono opacity-50">ID: {project.id.slice(0, 8)}</p>
                       </div>
                     </CardContent>
                   </Card>

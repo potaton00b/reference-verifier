@@ -5,13 +5,18 @@ import { getCurrentUser } from '@/lib/user-sync';
 import { createManuscriptWithParsing } from '@/lib/manuscript-service';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { unstable_noStore as noStore } from 'next/cache';
 
 /**
  * Get project with manuscripts
  */
 export async function getProject(projectId: string) {
+  noStore(); // Prevent caching of this server action
+
   try {
     const user = await getCurrentUser();
+
+    console.log('[getProject] Fetching project:', { projectId, userId: user.id });
 
     const project = await db.project.findFirst({
       where: {
@@ -32,6 +37,8 @@ export async function getProject(projectId: string) {
         },
       },
     });
+
+    console.log('[getProject] Found project:', project ? { id: project.id, name: project.name, manuscriptsCount: project.manuscripts.length } : 'null');
 
     if (!project) {
       return {
@@ -66,6 +73,8 @@ export async function getProject(projectId: string) {
  * Get manuscripts for a project
  */
 export async function getManuscripts(projectId: string) {
+  noStore(); // Prevent caching
+
   try {
     const user = await getCurrentUser();
 
