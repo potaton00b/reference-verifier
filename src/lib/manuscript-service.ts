@@ -1,5 +1,6 @@
 import { db } from './db';
 import { parseManuscript } from './parsers';
+import { startBackgroundParsing } from './background-parser';
 import { FileType } from '@prisma/client';
 
 export interface CreateManuscriptInput {
@@ -164,6 +165,45 @@ export async function getManuscriptWithData(manuscriptId: string) {
       },
     },
   });
+}
+
+/**
+ * Create manuscript and start parsing in background
+ * Returns immediately - parsing happens asynchronously
+ */
+export async function createManuscriptWithBackgroundParsing(
+  input: CreateManuscriptInput
+): Promise<CreateManuscriptResult> {
+  const { projectId, title, rawText, fileType } = input;
+
+  try {
+    // Create initial manuscript record with PARSING status
+    const manuscript = await db.manuscript.create({
+      data: {
+        projectId,
+        title,
+        rawText,
+        fileType,
+        parseStatus: 'PARSING',
+      },
+    });
+
+    console.log(`[Manuscript Service] Created manuscript ${manuscript.id}, starting background parsing...`);
+
+    // Start parsing in background (non-blocking)
+    startBackgroundParsing(manuscript.id);
+
+    return {
+      success: true,
+      manuscriptId: manuscript.id,
+    };
+  } catch (error) {
+    console.error('Error creating manuscript:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
+    };
+  }
 }
 
 /**

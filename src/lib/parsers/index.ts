@@ -2,6 +2,8 @@ import { ReferenceEntry, InTextCitation, ParseStatus } from '@prisma/client';
 import { findReferencesSection, extractReferences } from './reference-parser';
 import { extractInTextCitations } from './citation-parser';
 import { linkCitationsToReferences, CitationLink } from './citation-linker';
+import { parseLLM } from './llm-parser';
+import { parseLLMFast } from './llm-parser-fast';
 
 export interface ParseResult {
   references: Partial<ReferenceEntry>[];
@@ -13,9 +15,57 @@ export interface ParseResult {
 
 /**
  * Main parsing orchestrator
- * Extracts references, citations, and links from manuscript text
+ * Tries LLM-based parsing first, falls back to regex on failure
  */
 export async function parseManuscript(rawText: string): Promise<ParseResult> {
+  // Validate input
+  if (!rawText || rawText.trim().length === 0) {
+    return {
+      references: [],
+      citations: [],
+      links: [],
+      parseStatus: 'FAILED',
+      errorMessage: 'Empty text provided',
+    };
+  }
+
+  // Try FAST LLM parser first (single-stage, much faster)
+  try {
+    console.log('[Parser] Attempting FAST LLM-based parsing...');
+    const result = await parseLLMFast(rawText);
+    console.log('[Parser] Fast LLM parsing succeeded');
+    return result;
+  } catch (llmError) {
+    console.error('[Parser] Fast LLM parsing failed:', llmError);
+    console.log('[Parser] Falling back to regex parser...');
+
+    // Fall back to existing regex parser
+    try {
+      const result = await parseRegex(rawText);
+      console.log('[Parser] Regex parsing succeeded');
+      return result;
+    } catch (regexError) {
+      console.error('[Parser] Regex parsing also failed:', regexError);
+
+      // Both failed - return FAILED status with error
+      return {
+        references: [],
+        citations: [],
+        links: [],
+        parseStatus: 'FAILED',
+        errorMessage: `Parsing failed: ${
+          llmError instanceof Error ? llmError.message : 'Unknown error'
+        }`,
+      };
+    }
+  }
+}
+
+/**
+ * Regex-based parser (fallback)
+ * This is the original parsing implementation
+ */
+async function parseRegex(rawText: string): Promise<ParseResult> {
   const result: ParseResult = {
     references: [],
     citations: [],
@@ -24,15 +74,6 @@ export async function parseManuscript(rawText: string): Promise<ParseResult> {
   };
 
   try {
-    // Validate input
-    if (!rawText || rawText.trim().length === 0) {
-      return {
-        ...result,
-        parseStatus: 'FAILED',
-        errorMessage: 'Empty text provided',
-      };
-    }
-
     // Step 1: Find and extract references section
     const referencesSection = findReferencesSection(rawText);
 
@@ -41,17 +82,17 @@ export async function parseManuscript(rawText: string): Promise<ParseResult> {
       result.references = extractReferences(referencesSection);
 
       if (result.references.length === 0) {
-        console.warn('References section found but no entries extracted');
+        console.warn('[Regex Parser] References section found but no entries extracted');
       }
     } else {
-      console.warn('No references section found in manuscript');
+      console.warn('[Regex Parser] No references section found in manuscript');
     }
 
     // Step 3: Extract in-text citations from main text
     result.citations = extractInTextCitations(rawText);
 
     if (result.citations.length === 0) {
-      console.warn('No in-text citations found in manuscript');
+      console.warn('[Regex Parser] No in-text citations found in manuscript');
     }
 
     // Step 4: Link citations to references
@@ -63,27 +104,18 @@ export async function parseManuscript(rawText: string): Promise<ParseResult> {
     result.parseStatus = determineParseStatus(result);
 
     // Add metadata about unlinked citations
-    const unlinkedCount = result.citations.length - result.links.length;
-    if (unlinkedCount > 0) {
-      // Mark unlinked citations in metadata
-      const linkedCitationIndices = new Set(result.links.map(link => link.citationIndex));
-      result.citations.forEach((citation, index) => {
-        if (!linkedCitationIndices.has(index)) {
-          if (!citation.metadata) {
-            citation.metadata = {};
-          }
-          (citation.metadata as any).linkingStatus = 'unlinked';
-        } else {
-          if (!citation.metadata) {
-            citation.metadata = {};
-          }
-          (citation.metadata as any).linkingStatus = 'linked';
-        }
-      });
-    }
+    const linkedCitationIndices = new Set(result.links.map((link) => link.citationIndex));
+    result.citations.forEach((citation, index) => {
+      if (!citation.metadata) {
+        citation.metadata = {};
+      }
+      (citation.metadata as any).linkingStatus = linkedCitationIndices.has(index)
+        ? 'linked'
+        : 'unlinked';
+    });
 
   } catch (error) {
-    console.error('Error parsing manuscript:', error);
+    console.error('[Regex Parser] Error parsing manuscript:', error);
     return {
       references: [],
       citations: [],

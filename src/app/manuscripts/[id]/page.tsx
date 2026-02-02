@@ -5,6 +5,7 @@ import { getManuscript } from './actions';
 import { ManuscriptStatusBadge } from '@/components/manuscripts/manuscript-status-badge';
 import { ReferenceTable } from '@/components/manuscripts/reference-table';
 import { CitationTable } from '@/components/manuscripts/citation-table';
+import { ParsingStatusPoller } from '@/components/manuscripts/parsing-status-poller';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -47,6 +48,12 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
           <ManuscriptStatusBadge status={manuscript.parseStatus} />
         </div>
       </div>
+
+      {/* Parsing Status Poller (auto-refreshes when complete) */}
+      <ParsingStatusPoller
+        manuscriptId={manuscript.id}
+        initialStatus={manuscript.parseStatus}
+      />
 
       {/* Parse Status Messages */}
       {manuscript.parseStatus === 'FAILED' && (

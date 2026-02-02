@@ -2,7 +2,7 @@
 
 import { db } from '@/lib/db';
 import { getCurrentUser } from '@/lib/user-sync';
-import { createManuscriptWithParsing } from '@/lib/manuscript-service';
+import { createManuscriptWithBackgroundParsing } from '@/lib/manuscript-service';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { unstable_noStore as noStore } from 'next/cache';
@@ -188,8 +188,8 @@ export async function createManuscript(formData: FormData) {
       }
     }
 
-    // Create and parse manuscript
-    const result = await createManuscriptWithParsing({
+    // Create manuscript and start parsing in background
+    const result = await createManuscriptWithBackgroundParsing({
       projectId,
       title: title.trim(),
       rawText: rawText.trim(),
@@ -198,6 +198,7 @@ export async function createManuscript(formData: FormData) {
 
     if (result.success && result.manuscriptId) {
       revalidatePath(`/projects/${projectId}`);
+      // Redirect immediately - parsing happens in background
       redirect(`/manuscripts/${result.manuscriptId}`);
     }
 
