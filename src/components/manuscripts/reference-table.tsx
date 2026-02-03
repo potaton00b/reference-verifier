@@ -76,13 +76,16 @@ export function ReferenceTable({ references, manuscriptId }: ReferenceTableProps
                 const metadata = ref.metadata as any;
                 const confidence = metadata?.parsingConfidence;
                 const missingFields = metadata?.fieldsMissing || [];
+                // Use original reference number from metadata if available (V3 parser)
+                // Otherwise fallback to sequential numbering
+                const displayNumber = metadata?.referenceNumber ?? (index + 1);
 
                 return (
                   <TableRow
                     key={ref.id}
                     className={confidence === 'low' ? 'bg-yellow-50' : ''}
                   >
-                    <TableCell className="font-medium">{index + 1}</TableCell>
+                    <TableCell className="font-medium">{displayNumber}</TableCell>
                     <TableCell className="max-w-[200px] truncate">
                       {ref.authors || (
                         <span className="text-muted-foreground italic">No authors</span>

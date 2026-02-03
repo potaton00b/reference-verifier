@@ -11,7 +11,7 @@ const MAX_CHARS = 400_000; // Input limit: 400K characters (~120K tokens)
 function extractReferencesSection(rawText: string): string {
   console.log('[extractReferencesSection] Starting reference section extraction...');
 
-  const headingRegex = /(?:\n|^)\s*(references|bibliography|literature cited|works cited)\s*\n/i;
+  const headingRegex = /(?:\n|^)\s*(references?|bibliography|literature cited|works cited)\s*\n/i;
   const m = rawText.match(headingRegex);
 
   if (!m || m.index == null) {

@@ -3,6 +3,8 @@ import { findReferencesSection, extractReferences } from './reference-parser';
 import { extractInTextCitations } from './citation-parser';
 import { linkCitationsToReferences, CitationLink } from './citation-linker';
 import { parseLLMFast } from './llm-parser-fast';
+import { parseLLMFastV2 } from './llm-parser-fast-v2';
+import { parseLLMFastV3 } from './llm-parser-fast-v3';
 
 export interface ParseResult {
   references: Partial<ReferenceEntry>[];
@@ -15,6 +17,11 @@ export interface ParseResult {
 /**
  * Main parsing orchestrator
  * Tries LLM-based parsing first, falls back to regex on failure
+ *
+ * Environment variables to select parser version:
+ * - USE_PARSER_V3=true: V3 (word-based boundaries + missing ref recovery) [RECOMMENDED]
+ * - USE_PARSER_V2=true: V2 (character-based boundaries)
+ * - Default: V1 (full text extraction)
  */
 export async function parseManuscript(rawText: string): Promise<ParseResult> {
   // Validate input
@@ -28,14 +35,32 @@ export async function parseManuscript(rawText: string): Promise<ParseResult> {
     };
   }
 
-  // Try FAST LLM parser first (single-stage, much faster)
+  // Check which parser version to use
+  const useV3 = process.env.USE_PARSER_V3 === 'true';
+  const useV2 = process.env.USE_PARSER_V2 === 'true';
+
+  let parserVersion: string;
+  let parseFunction: (text: string) => Promise<ParseResult>;
+
+  if (useV3) {
+    parserVersion = 'V3 (Word-Based + Recovery)';
+    parseFunction = parseLLMFastV3;
+  } else if (useV2) {
+    parserVersion = 'V2 (Boundary Detection)';
+    parseFunction = parseLLMFastV2;
+  } else {
+    parserVersion = 'V1 (Full Text)';
+    parseFunction = parseLLMFast;
+  }
+
+  // Try FAST LLM parser
   try {
-    console.log('[Parser] Attempting FAST LLM-based parsing...');
-    const result = await parseLLMFast(rawText);
-    console.log('[Parser] Fast LLM parsing succeeded');
+    console.log(`[Parser] Attempting FAST LLM-based parsing (${parserVersion})...`);
+    const result = await parseFunction(rawText);
+    console.log(`[Parser] Fast LLM parsing succeeded (${parserVersion})`);
     return result;
   } catch (llmError) {
-    console.error('[Parser] Fast LLM parsing failed:', llmError);
+    console.error(`[Parser] Fast LLM parsing failed (${parserVersion}):`, llmError);
     console.log('[Parser] Falling back to regex parser...');
 
     // Fall back to existing regex parser

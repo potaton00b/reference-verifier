@@ -150,7 +150,7 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
                     {citation.citationText}
                   </TableCell>
                   <TableCell>
-                    <div className="text-sm">
+                    <div className="text-sm whitespace-pre-wrap break-words">
                       {isExpanded ? snippet : truncatedSnippet}
                     </div>
                   </TableCell>
