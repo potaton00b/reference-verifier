@@ -388,17 +388,16 @@ ${plainRef.rawText}
 Look for citations like:
 - [${plainRef.referenceNumber}] (numbered style)
 - (Author, year) (APA style)
-- Author (year) (author-year style)
 - Superscript ${plainRef.referenceNumber}
 
-For EACH citation found, extract the 1-2 sentence claim around it.
+For EACH citation found, extract the 1 sentence claim associated with that in text citation. This is usually the sentence that is directly before where the in-text citation is. 
 
 OUTPUT FORMAT (strict JSON):
 {
   "citations": [
     {
       "citationText": "[${plainRef.referenceNumber}]",
-      "claimSnippet": "The 1-2 sentences surrounding this citation that describe the claim being made.",
+      "claimSnippet": "The 1 sentence surrounding this citation that describe the claim being made.",
       "charPosition": 0,
       "paragraph": 0,
       "citationType": "numbered"
@@ -409,7 +408,7 @@ OUTPUT FORMAT (strict JSON):
 CRITICAL RULES:
 1. PROCEED IMMEDIATELY - Do NOT ask for confirmation or clarification
 2. Find EVERY occurrence of citations to reference #${plainRef.referenceNumber}
-3. claimSnippet MUST include 1-2 complete sentences around the citation
+3. claimSnippet MUST include 1 complete sentence around the citation that the citation is referring to. 
 4. Estimate charPosition and paragraph (approximate is fine)
 5. If no citations found, return empty array: {"citations": []}
 6. Output ONLY valid JSON - no explanations, no questions

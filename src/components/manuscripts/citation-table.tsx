@@ -20,9 +20,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Trash2, ChevronDown, ChevronRight } from 'lucide-react';
+import { Trash2, ChevronDown, ChevronRight, Edit } from 'lucide-react';
 import { deleteCitation } from '@/app/manuscripts/[id]/actions';
 import { useRouter } from 'next/navigation';
+import { EditCitationDialog } from './edit-citation-dialog';
 
 interface CitationWithLinks extends InTextCitation {
   citationLinks: Array<{
@@ -40,6 +41,7 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
   const router = useRouter();
   const [filter, setFilter] = useState<'all' | 'linked' | 'unlinked'>('all');
   const [expandedCitations, setExpandedCitations] = useState<Set<string>>(new Set());
+  const [editingCitation, setEditingCitation] = useState<CitationWithLinks | null>(null);
 
   async function handleDelete(citationId: string) {
     if (!confirm('Delete this citation?')) {
@@ -87,6 +89,7 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
   const unlinkedCount = citations.length - linkedCount;
 
   return (
+    <>
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between">
@@ -113,11 +116,11 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
           <TableHeader>
             <TableRow>
               <TableHead className="w-12"></TableHead>
-              <TableHead className="w-[150px]">Citation</TableHead>
-              <TableHead>Claim Snippet</TableHead>
-              <TableHead className="w-[200px]">Linked To</TableHead>
-              <TableHead className="w-[100px]">Location</TableHead>
-              <TableHead className="w-[100px] text-right">Actions</TableHead>
+              <TableHead className="w-[100px]">Citation</TableHead>
+              <TableHead className="flex-1 min-w-[400px]">Claim Snippet</TableHead>
+              <TableHead className="w-[180px]">Linked To</TableHead>
+              <TableHead className="w-[80px]">Location</TableHead>
+              <TableHead className="w-[120px] text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -156,18 +159,43 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
                   </TableCell>
                   <TableCell>
                     {isLinked ? (
-                      <div className="space-y-1">
+                      <div className="space-y-2">
                         {citation.citationLinks.map((link, idx) => (
                           <div key={idx} className="text-sm">
                             <Badge variant="secondary" className="mr-1 bg-green-100 text-green-800">
                               Linked
                             </Badge>
-                            <span className="text-xs text-muted-foreground truncate block max-w-[180px]">
-                              {link.referenceEntry.title || link.referenceEntry.authors || 'Untitled'}
-                            </span>
-                            {link.confidence && link.confidence < 1.0 && (
-                              <span className="text-xs text-muted-foreground">
-                                ({Math.round(link.confidence * 100)}% confidence)
+                            {isExpanded ? (
+                              // Expanded: Show full reference details
+                              <div className="mt-2 space-y-1 text-xs">
+                                <div>
+                                  <span className="font-semibold">Authors:</span>{' '}
+                                  {link.referenceEntry.authors || 'N/A'}
+                                </div>
+                                <div>
+                                  <span className="font-semibold">Title:</span>{' '}
+                                  {link.referenceEntry.title || 'Untitled'}
+                                </div>
+                                <div>
+                                  <span className="font-semibold">Year:</span>{' '}
+                                  {link.referenceEntry.year || 'N/A'}
+                                </div>
+                                {link.referenceEntry.journal && (
+                                  <div>
+                                    <span className="font-semibold">Journal:</span>{' '}
+                                    {link.referenceEntry.journal}
+                                  </div>
+                                )}
+                                {link.confidence && link.confidence < 1.0 && (
+                                  <div className="text-muted-foreground">
+                                    Confidence: {Math.round(link.confidence * 100)}%
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              // Collapsed: Show truncated title
+                              <span className="text-xs text-muted-foreground truncate block max-w-[180px]">
+                                {link.referenceEntry.title || link.referenceEntry.authors || 'Untitled'}
                               </span>
                             )}
                           </div>
@@ -183,13 +211,24 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
                     {location?.paragraph !== undefined ? `Para ${location.paragraph}` : '-'}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleDelete(citation.id)}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </Button>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setEditingCitation(citation)}
+                        title="Edit claim snippet"
+                      >
+                        <Edit className="h-3 w-3" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleDelete(citation.id)}
+                        title="Delete citation"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               );
@@ -204,5 +243,18 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
         )}
       </CardContent>
     </Card>
+
+    {editingCitation && (
+      <EditCitationDialog
+        citation={editingCitation}
+        open={!!editingCitation}
+        onOpenChange={(open) => !open && setEditingCitation(null)}
+        onSave={() => {
+          setEditingCitation(null);
+          router.refresh();
+        }}
+      />
+    )}
+    </>
   );
 }
