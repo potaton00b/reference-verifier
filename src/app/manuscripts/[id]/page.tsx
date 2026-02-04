@@ -6,6 +6,9 @@ import { ManuscriptStatusBadge } from '@/components/manuscripts/manuscript-statu
 import { ReferenceTable } from '@/components/manuscripts/reference-table';
 import { CitationTable } from '@/components/manuscripts/citation-table';
 import { ParsingStatusPoller } from '@/components/manuscripts/parsing-status-poller';
+import { EnrichmentStatusPoller } from '@/components/manuscripts/enrichment-status-poller';
+import { EnrichmentResults } from '@/components/manuscripts/enrichment-results';
+import { VerifyManuscriptButton } from '@/components/manuscripts/verify-manuscript-button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -24,6 +27,7 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
 
   const { manuscript } = result;
   const metadata = manuscript.metadata as any;
+  const enrichmentRun = metadata?.enrichmentRun;
 
   return (
     <div className="container mx-auto py-8 max-w-7xl">
@@ -100,6 +104,30 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
             <div className="text-2xl font-bold">{metadata.unlinkedCount || 0}</div>
             <div className="text-sm text-muted-foreground">Unlinked</div>
           </div>
+        </div>
+      )}
+
+      {/* Enrichment Status Poller (auto-refreshes when complete) */}
+      {enrichmentRun?.status === 'RUNNING' || enrichmentRun?.status === 'PENDING' ? (
+        <EnrichmentStatusPoller
+          manuscriptId={manuscript.id}
+          initialStatus={enrichmentRun.status}
+        />
+      ) : null}
+
+      {/* Enrichment Results (if completed) */}
+      {enrichmentRun?.status === 'COMPLETED' && (
+        <EnrichmentResults enrichmentRun={enrichmentRun} />
+      )}
+
+      {/* Verify Manuscript Button */}
+      {(manuscript.parseStatus === 'COMPLETED' || manuscript.parseStatus === 'PARTIAL') && (
+        <div className="mb-8">
+          <VerifyManuscriptButton
+            manuscriptId={manuscript.id}
+            parseStatus={manuscript.parseStatus}
+            enrichmentStatus={enrichmentRun?.status}
+          />
         </div>
       )}
 

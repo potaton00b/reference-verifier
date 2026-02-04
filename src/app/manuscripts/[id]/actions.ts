@@ -3,6 +3,7 @@
 import { db } from '@/lib/db';
 import { getCurrentUser } from '@/lib/user-sync';
 import { revalidatePath } from 'next/cache';
+import { startBackgroundEnrichment } from '@/lib/enrichment/background-enricher';
 
 /**
  * Get manuscript with all related data
@@ -302,6 +303,102 @@ export async function deleteCitation(citationId: string) {
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to delete citation',
+    };
+  }
+}
+
+/**
+ * Start reference enrichment for a manuscript
+ */
+export async function startReferenceEnrichment(manuscriptId: string) {
+  try {
+    const user = await getCurrentUser();
+
+    // Verify ownership
+    const manuscript = await db.manuscript.findFirst({
+      where: {
+        id: manuscriptId,
+        project: {
+          userId: user.id,
+        },
+      },
+      select: {
+        id: true,
+        parseStatus: true,
+        metadata: true,
+        _count: {
+          select: { references: true }
+        }
+      },
+    });
+
+    if (!manuscript) {
+      return {
+        success: false,
+        error: 'Manuscript not found',
+      };
+    }
+
+    // Check parse status - must be COMPLETED or PARTIAL
+    if (manuscript.parseStatus !== 'COMPLETED' && manuscript.parseStatus !== 'PARTIAL') {
+      return {
+        success: false,
+        error: 'Manuscript must be parsed before enrichment',
+      };
+    }
+
+    // Check if enrichment is already running
+    const metadata = manuscript.metadata as any;
+    const enrichmentRun = metadata?.enrichmentRun;
+
+    if (enrichmentRun?.status === 'RUNNING') {
+      return {
+        success: false,
+        error: 'Enrichment is already running for this manuscript',
+      };
+    }
+
+    // Check if there are any references
+    if (manuscript._count.references === 0) {
+      return {
+        success: false,
+        error: 'No references found to enrich',
+      };
+    }
+
+    // Initialize enrichment metadata
+    await db.manuscript.update({
+      where: { id: manuscriptId },
+      data: {
+        metadata: {
+          ...metadata,
+          enrichmentRun: {
+            status: 'PENDING',
+            startedAt: new Date().toISOString(),
+            totalReferences: manuscript._count.references,
+            processedCount: 0,
+            successfulDOI: 0,
+            successfulPMCID: 0,
+            failedDOI: 0,
+            failedPMCID: 0,
+          },
+        },
+      },
+    });
+
+    // Start background enrichment (non-blocking)
+    startBackgroundEnrichment(manuscriptId);
+
+    revalidatePath(`/manuscripts/${manuscriptId}`);
+
+    return {
+      success: true,
+    };
+  } catch (error) {
+    console.error('Error starting reference enrichment:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to start enrichment',
     };
   }
 }

@@ -14,9 +14,10 @@ import {
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { EditReferenceDialog } from './edit-reference-dialog';
-import { Edit, Trash2 } from 'lucide-react';
+import { Edit, Trash2, ExternalLink } from 'lucide-react';
 import { deleteReference } from '@/app/manuscripts/[id]/actions';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 interface ReferenceTableProps {
   references: ReferenceEntry[];
@@ -101,17 +102,45 @@ export function ReferenceTable({ references, manuscriptId }: ReferenceTableProps
                       {ref.journal || '-'}
                     </TableCell>
                     <TableCell>
-                      {ref.doi && (
-                        <Badge variant="secondary" className="mr-1">
-                          DOI
-                        </Badge>
-                      )}
-                      {ref.pmid && (
-                        <Badge variant="secondary">
-                          PMID
-                        </Badge>
-                      )}
-                      {!ref.doi && !ref.pmid && '-'}
+                      <div className="flex flex-wrap gap-1">
+                        {ref.doi ? (
+                          <Link
+                            href={`https://doi.org/${ref.doi}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center"
+                          >
+                            <Badge variant="secondary" className="hover:bg-secondary/80 cursor-pointer">
+                              DOI <ExternalLink className="ml-1 h-2.5 w-2.5" />
+                            </Badge>
+                          </Link>
+                        ) : metadata?.enrichment?.doiSearched ? (
+                          <Badge variant="outline" className="text-muted-foreground">
+                            Not found
+                          </Badge>
+                        ) : null}
+
+                        {ref.pmid ? (
+                          <Link
+                            href={`https://pubmed.ncbi.nlm.nih.gov/${ref.pmid}/`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center"
+                          >
+                            <Badge variant="secondary" className="hover:bg-secondary/80 cursor-pointer">
+                              PMID <ExternalLink className="ml-1 h-2.5 w-2.5" />
+                            </Badge>
+                          </Link>
+                        ) : metadata?.enrichment?.pmcidSearched && !ref.pmid ? (
+                          <Badge variant="outline" className="text-muted-foreground">
+                            Not in PMC
+                          </Badge>
+                        ) : null}
+
+                        {!ref.doi && !ref.pmid && !metadata?.enrichment?.doiSearched && (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
