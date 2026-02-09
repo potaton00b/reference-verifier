@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { InTextCitation, CitationLink, ReferenceEntry } from '@prisma/client';
+import { useState, Fragment } from 'react';
+import { InTextCitation, CitationLink, ReferenceEntry, VerificationResult } from '@prisma/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -20,9 +20,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Trash2, ChevronDown, ChevronRight, Edit } from 'lucide-react';
+import { Trash2, ChevronDown, ChevronRight, Edit, CheckCircle2, XCircle, AlertCircle, HelpCircle, ExternalLink } from 'lucide-react';
 import { deleteCitation } from '@/app/manuscripts/[id]/actions';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { EditCitationDialog } from './edit-citation-dialog';
 
 interface CitationWithLinks extends InTextCitation {
@@ -35,13 +36,21 @@ interface CitationWithLinks extends InTextCitation {
 interface CitationTableProps {
   citations: CitationWithLinks[];
   manuscriptId: string;
+  verificationResults?: VerificationResult[];
 }
 
-export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
+export function CitationTable({ citations, manuscriptId, verificationResults = [] }: CitationTableProps) {
   const router = useRouter();
   const [filter, setFilter] = useState<'all' | 'linked' | 'unlinked'>('all');
   const [expandedCitations, setExpandedCitations] = useState<Set<string>>(new Set());
+  const [expandedEvidence, setExpandedEvidence] = useState<Set<string>>(new Set());
   const [editingCitation, setEditingCitation] = useState<CitationWithLinks | null>(null);
+
+  // Create a map of citation ID to verification result
+  const verificationMap = new Map<string, VerificationResult>();
+  verificationResults.forEach((result) => {
+    verificationMap.set(result.inTextCitationId, result);
+  });
 
   async function handleDelete(citationId: string) {
     if (!confirm('Delete this citation?')) {
@@ -64,6 +73,51 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
       newExpanded.add(citationId);
     }
     setExpandedCitations(newExpanded);
+  }
+
+  function toggleEvidence(citationId: string) {
+    const newExpanded = new Set(expandedEvidence);
+    if (newExpanded.has(citationId)) {
+      newExpanded.delete(citationId);
+    } else {
+      newExpanded.add(citationId);
+    }
+    setExpandedEvidence(newExpanded);
+  }
+
+  function getVerificationBadge(result: VerificationResult) {
+    switch (result.label) {
+      case 'SUPPORTED':
+        return (
+          <Badge variant="outline" className="bg-green-100 text-green-800 border-green-300">
+            <CheckCircle2 className="h-3 w-3 mr-1" />
+            Supported
+          </Badge>
+        );
+      case 'CONTRADICTED':
+        return (
+          <Badge variant="outline" className="bg-red-100 text-red-800 border-red-300">
+            <XCircle className="h-3 w-3 mr-1" />
+            Contradicted
+          </Badge>
+        );
+      case 'NOT_FOUND':
+        return (
+          <Badge variant="outline" className="bg-gray-100 text-gray-800 border-gray-300">
+            <AlertCircle className="h-3 w-3 mr-1" />
+            Not Found
+          </Badge>
+        );
+      case 'UNCLEAR':
+        return (
+          <Badge variant="outline" className="bg-yellow-100 text-yellow-800 border-yellow-300">
+            <HelpCircle className="h-3 w-3 mr-1" />
+            Unclear
+          </Badge>
+        );
+      default:
+        return null;
+    }
   }
 
   // Filter citations
@@ -119,6 +173,9 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
               <TableHead className="w-[100px]">Citation</TableHead>
               <TableHead className="flex-1 min-w-[400px]">Claim Snippet</TableHead>
               <TableHead className="w-[180px]">Linked To</TableHead>
+              {verificationResults.length > 0 && (
+                <TableHead className="w-[140px]">Verification</TableHead>
+              )}
               <TableHead className="w-[80px]">Location</TableHead>
               <TableHead className="w-[120px] text-right">Actions</TableHead>
             </TableRow>
@@ -127,13 +184,16 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
             {filteredCitations.map((citation) => {
               const isLinked = citation.citationLinks.length > 0;
               const isExpanded = expandedCitations.has(citation.id);
+              const isEvidenceExpanded = expandedEvidence.has(citation.id);
               const snippet = citation.claimSnippet || '';
               const truncatedSnippet = snippet.length > 100 ? snippet.slice(0, 100) + '...' : snippet;
               const location = citation.location as any;
               const metadata = citation.metadata as any;
+              const verificationResult = verificationMap.get(citation.id);
 
               return (
-                <TableRow key={citation.id}>
+                <Fragment key={citation.id}>
+                <TableRow>
                   <TableCell>
                     {snippet.length > 100 && (
                       <Button
@@ -162,9 +222,49 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
                       <div className="space-y-2">
                         {citation.citationLinks.map((link, idx) => (
                           <div key={idx} className="text-sm">
-                            <Badge variant="secondary" className="mr-1 bg-green-100 text-green-800">
-                              Linked
-                            </Badge>
+                            <div className="flex items-center gap-2 mb-1">
+                              <Badge variant="secondary" className="bg-green-100 text-green-800">
+                                Linked
+                              </Badge>
+
+                              {/* DOI link */}
+                              {link.referenceEntry.doi && (
+                                <Link
+                                  href={`https://doi.org/${link.referenceEntry.doi}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <Badge
+                                    variant="outline"
+                                    className="hover:bg-blue-50 cursor-pointer border-blue-200 text-blue-700"
+                                  >
+                                    <ExternalLink className="h-2.5 w-2.5 mr-1" />
+                                    DOI
+                                  </Badge>
+                                </Link>
+                              )}
+
+                              {/* PMID link */}
+                              {link.referenceEntry.pmid && (
+                                <Link
+                                  href={`https://pubmed.ncbi.nlm.nih.gov/${link.referenceEntry.pmid}/`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <Badge
+                                    variant="outline"
+                                    className="hover:bg-purple-50 cursor-pointer border-purple-200 text-purple-700"
+                                  >
+                                    <ExternalLink className="h-2.5 w-2.5 mr-1" />
+                                    PMID
+                                  </Badge>
+                                </Link>
+                              )}
+                            </div>
                             {isExpanded ? (
                               // Expanded: Show full reference details
                               <div className="mt-2 space-y-1 text-xs">
@@ -207,6 +307,30 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
                       </Badge>
                     )}
                   </TableCell>
+                  {verificationResults.length > 0 && (
+                    <TableCell>
+                      {verificationResult ? (
+                        <div className="space-y-2">
+                          {getVerificationBadge(verificationResult)}
+                          {verificationResult.confidence !== null && (
+                            <div className="text-xs text-muted-foreground">
+                              {Math.round(verificationResult.confidence * 100)}% confidence
+                            </div>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-xs h-6 px-2"
+                            onClick={() => toggleEvidence(citation.id)}
+                          >
+                            {isEvidenceExpanded ? 'Hide' : 'Show'} Evidence
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">-</span>
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell className="text-sm text-muted-foreground">
                     {location?.paragraph !== undefined ? `Para ${location.paragraph}` : '-'}
                   </TableCell>
@@ -231,6 +355,51 @@ export function CitationTable({ citations, manuscriptId }: CitationTableProps) {
                     </div>
                   </TableCell>
                 </TableRow>
+
+                {/* Expandable evidence row */}
+                {verificationResult && isEvidenceExpanded && (
+                  <TableRow key={`${citation.id}-evidence`}>
+                    <TableCell colSpan={verificationResults.length > 0 ? 7 : 6} className="bg-gray-50 p-4">
+                      <div className="space-y-3">
+                        <div>
+                          <h4 className="text-sm font-semibold mb-2">Evidence & Reasoning</h4>
+
+                          {/* Evidence snippets */}
+                          {verificationResult.evidenceSnippets && (
+                            <div className="bg-white p-3 rounded border border-gray-200 mb-3">
+                              <p className="text-xs font-semibold text-gray-600 mb-1">Evidence Quote:</p>
+                              <blockquote className="text-sm italic border-l-2 border-gray-300 pl-3">
+                                {(() => {
+                                  const snippets = verificationResult.evidenceSnippets as any;
+                                  if (snippets?.snippets?.[0]?.text) {
+                                    return snippets.snippets[0].text;
+                                  }
+                                  return 'No specific evidence snippet available';
+                                })()}
+                              </blockquote>
+                            </div>
+                          )}
+
+                          {/* Reasoning */}
+                          {verificationResult.reasoning && (
+                            <div className="bg-white p-3 rounded border border-gray-200">
+                              <p className="text-xs font-semibold text-gray-600 mb-1">Reasoning:</p>
+                              <p className="text-sm text-gray-700">{verificationResult.reasoning}</p>
+                            </div>
+                          )}
+
+                          {/* Metadata info */}
+                          {verificationResult.metadata && (
+                            <div className="text-xs text-gray-500 mt-2">
+                              Source metadata available - {JSON.stringify(verificationResult.metadata).length} chars
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )}
+                </Fragment>
               );
             })}
           </TableBody>

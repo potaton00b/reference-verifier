@@ -44,9 +44,9 @@ model Project {
   updatedAt   DateTime @updatedAt
 
   // Relations
-  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  manuscripts       Manuscript[]
-  verificationRuns  VerificationRun[]
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  manuscripts      Manuscript[]
+  verificationRuns VerificationRun[]
 
   @@index([userId])
 }
@@ -65,10 +65,10 @@ model Manuscript {
   updatedAt   DateTime    @updatedAt
 
   // Relations
-  project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  references        ReferenceEntry[]
-  inTextCitations   InTextCitation[]
-  verificationRuns  VerificationRun[]
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  references       ReferenceEntry[]
+  inTextCitations  InTextCitation[]
+  verificationRuns VerificationRun[]
 
   @@index([projectId])
   @@index([parseStatus])
@@ -111,8 +111,8 @@ model ReferenceEntry {
   updatedAt    DateTime @updatedAt
 
   // Relations
-  manuscript     Manuscript      @relation(fields: [manuscriptId], references: [id], onDelete: Cascade)
-  citationLinks  CitationLink[]
+  manuscript    Manuscript     @relation(fields: [manuscriptId], references: [id], onDelete: Cascade)
+  citationLinks CitationLink[]
 
   @@index([manuscriptId])
   @@index([doi])
@@ -120,17 +120,17 @@ model ReferenceEntry {
 }
 
 model InTextCitation {
-  id            String   @id @default(cuid())
-  manuscriptId  String
-  citationText  String
-  claimSnippet  String   @db.Text
-  location      Json?
-  metadata      Json?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id           String   @id @default(cuid())
+  manuscriptId String
+  citationText String
+  claimSnippet String   @db.Text
+  location     Json?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   // Relations
-  manuscript          Manuscript            @relation(fields: [manuscriptId], references: [id], onDelete: Cascade)
+  manuscript          Manuscript           @relation(fields: [manuscriptId], references: [id], onDelete: Cascade)
   citationLinks       CitationLink[]
   verificationResults VerificationResult[]
 
@@ -138,12 +138,12 @@ model InTextCitation {
 }
 
 model CitationLink {
-  id                String   @id @default(cuid())
-  inTextCitationId  String
-  referenceEntryId  String
-  confidence        Float?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id               String   @id @default(cuid())
+  inTextCitationId String
+  referenceEntryId String
+  confidence       Float?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   // Relations
   inTextCitation InTextCitation @relation(fields: [inTextCitationId], references: [id], onDelete: Cascade)
@@ -159,23 +159,23 @@ model CitationLink {
 // ============================================================================
 
 model VerificationRun {
-  id              String    @id @default(cuid())
-  manuscriptId    String
-  projectId       String
-  status          RunStatus @default(QUEUED)
-  progress        Float     @default(0)
-  totalCitations  Int       @default(0)
-  processedCount  Int       @default(0)
-  startedAt       DateTime?
-  completedAt     DateTime?
-  errorMessage    String?   @db.Text
-  metadata        Json?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id             String    @id @default(cuid())
+  manuscriptId   String
+  projectId      String
+  status         RunStatus @default(QUEUED)
+  progress       Float     @default(0)
+  totalCitations Int       @default(0)
+  processedCount Int       @default(0)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  errorMessage   String?   @db.Text
+  metadata       Json?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   // Relations
-  manuscript          Manuscript            @relation(fields: [manuscriptId], references: [id], onDelete: Cascade)
-  project             Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  manuscript          Manuscript           @relation(fields: [manuscriptId], references: [id], onDelete: Cascade)
+  project             Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
   retrievedSources    RetrievedSource[]
   verificationResults VerificationResult[]
 
@@ -226,16 +226,16 @@ enum RetrievalStatus {
 }
 
 model VerificationResult {
-  id                String             @id @default(cuid())
+  id                String            @id @default(cuid())
   verificationRunId String
   inTextCitationId  String
   label             VerificationLabel
   confidence        Float?
   evidenceSnippets  Json?
-  reasoning         String?            @db.Text
+  reasoning         String?           @db.Text
   metadata          Json?
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 
   // Relations
   verificationRun VerificationRun @relation(fields: [verificationRunId], references: [id], onDelete: Cascade)
@@ -259,18 +259,18 @@ enum VerificationLabel {
 // ============================================================================
 
 model Subscription {
-  id                 String           @id @default(cuid())
-  userId             String
-  stripeCustomerId   String?          @unique
-  stripeSubscriptionId String?        @unique
-  planTier           PlanTier         @default(FREE)
-  status             SubscriptionStatus @default(ACTIVE)
-  currentPeriodStart DateTime?
-  currentPeriodEnd   DateTime?
-  cancelAtPeriodEnd  Boolean          @default(false)
-  metadata           Json?
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  id                   String             @id @default(cuid())
+  userId               String
+  stripeCustomerId     String?            @unique
+  stripeSubscriptionId String?            @unique
+  planTier             PlanTier           @default(FREE)
+  status               SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart   DateTime?
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  metadata             Json?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
   // Relations
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

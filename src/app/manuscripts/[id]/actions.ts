@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { getCurrentUser } from '@/lib/user-sync';
 import { revalidatePath } from 'next/cache';
 import { startBackgroundEnrichment } from '@/lib/enrichment/background-enricher';
+import { startBackgroundVerification } from '@/lib/verification/background-verifier';
 
 /**
  * Get manuscript with all related data
@@ -399,6 +400,124 @@ export async function startReferenceEnrichment(manuscriptId: string) {
     return {
       success: false,
       error: error instanceof Error ? error.message : 'Failed to start enrichment',
+    };
+  }
+}
+
+/**
+ * Start claim verification for a manuscript
+ */
+export async function startClaimVerification(manuscriptId: string) {
+  try {
+    const user = await getCurrentUser();
+
+    // Verify ownership
+    const manuscript = await db.manuscript.findFirst({
+      where: {
+        id: manuscriptId,
+        project: {
+          userId: user.id,
+        },
+      },
+      select: {
+        id: true,
+        projectId: true,
+        parseStatus: true,
+        metadata: true,
+        _count: {
+          select: {
+            inTextCitations: true,
+            references: true,
+          },
+        },
+      },
+    });
+
+    if (!manuscript) {
+      return {
+        success: false,
+        error: 'Manuscript not found',
+      };
+    }
+
+    // Check parse status - must be COMPLETED or PARTIAL
+    if (manuscript.parseStatus !== 'COMPLETED' && manuscript.parseStatus !== 'PARTIAL') {
+      return {
+        success: false,
+        error: 'Manuscript must be parsed before verification',
+      };
+    }
+
+    // Check if enrichment is complete
+    const metadata = manuscript.metadata as any;
+    const enrichmentRun = metadata?.enrichmentRun;
+
+    if (!enrichmentRun || enrichmentRun.status !== 'COMPLETED') {
+      return {
+        success: false,
+        error: 'Reference enrichment must be completed before verification',
+      };
+    }
+
+    // Check if verification is already running
+    const existingRun = await db.verificationRun.findFirst({
+      where: {
+        manuscriptId,
+        status: {
+          in: ['QUEUED', 'RUNNING'],
+        },
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+
+    if (existingRun) {
+      return {
+        success: false,
+        error: 'Verification is already running for this manuscript',
+      };
+    }
+
+    // Check if there are any citations
+    if (manuscript._count.inTextCitations === 0) {
+      return {
+        success: false,
+        error: 'No citations found to verify',
+      };
+    }
+
+    // Create initial verification run record
+    const verificationRun = await db.verificationRun.create({
+      data: {
+        manuscriptId,
+        projectId: manuscript.projectId,
+        status: 'QUEUED',
+        totalCitations: manuscript._count.inTextCitations,
+        processedCount: 0,
+        progress: 0,
+        metadata: {
+          queuedAt: new Date().toISOString(),
+        },
+      },
+    });
+
+    console.log(`[startClaimVerification] Created verification run: ${verificationRun.id}`);
+
+    // Start background verification (non-blocking)
+    startBackgroundVerification(manuscriptId);
+
+    revalidatePath(`/manuscripts/${manuscriptId}`);
+
+    return {
+      success: true,
+      verificationRunId: verificationRun.id,
+    };
+  } catch (error) {
+    console.error('Error starting claim verification:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to start verification',
     };
   }
 }

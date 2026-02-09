@@ -9,10 +9,14 @@ import { ParsingStatusPoller } from '@/components/manuscripts/parsing-status-pol
 import { EnrichmentStatusPoller } from '@/components/manuscripts/enrichment-status-poller';
 import { EnrichmentResults } from '@/components/manuscripts/enrichment-results';
 import { VerifyManuscriptButton } from '@/components/manuscripts/verify-manuscript-button';
+import { VerifyClaimsButton } from '@/components/manuscripts/verify-claims-button';
+import { VerificationStatusPoller } from '@/components/manuscripts/verification-status-poller';
+import { VerificationResultsSummary } from '@/components/manuscripts/verification-results-summary';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ChevronLeft, AlertCircle, AlertTriangle } from 'lucide-react';
+import { db } from '@/lib/db';
 
 // Force dynamic rendering to prevent caching issues
 export const dynamic = 'force-dynamic';
@@ -28,6 +32,24 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
   const { manuscript } = result;
   const metadata = manuscript.metadata as any;
   const enrichmentRun = metadata?.enrichmentRun;
+
+  // Get latest verification run
+  const verificationRun = await db.verificationRun.findFirst({
+    where: {
+      manuscriptId: manuscript.id,
+    },
+    orderBy: {
+      createdAt: 'desc',
+    },
+    include: {
+      verificationResults: true,
+    },
+  });
+
+  const verificationStatus = verificationRun?.status || null;
+  const verificationResults = verificationRun?.verificationResults || [];
+  const verificationStatistics = verificationRun?.metadata as any;
+  const stats = verificationStatistics?.statistics;
 
   return (
     <div className="container mx-auto py-8 max-w-7xl">
@@ -120,13 +142,39 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
         <EnrichmentResults enrichmentRun={enrichmentRun} />
       )}
 
-      {/* Verify Manuscript Button */}
-      {(manuscript.parseStatus === 'COMPLETED' || manuscript.parseStatus === 'PARTIAL') && (
+      {/* Verify Manuscript Button (Enrichment) */}
+      {(manuscript.parseStatus === 'COMPLETED' || manuscript.parseStatus === 'PARTIAL') &&
+       enrichmentRun?.status !== 'COMPLETED' && (
         <div className="mb-8">
           <VerifyManuscriptButton
             manuscriptId={manuscript.id}
             parseStatus={manuscript.parseStatus}
             enrichmentStatus={enrichmentRun?.status}
+          />
+        </div>
+      )}
+
+      {/* Verification Status Poller (auto-refreshes when complete) */}
+      {(verificationStatus === 'RUNNING' || verificationStatus === 'QUEUED') && (
+        <VerificationStatusPoller
+          manuscriptId={manuscript.id}
+          initialStatus={verificationStatus}
+        />
+      )}
+
+      {/* Verification Results Summary (if completed) */}
+      {verificationStatus === 'SUCCEEDED' && stats && (
+        <VerificationResultsSummary statistics={stats} />
+      )}
+
+      {/* Verify Claims Button */}
+      {(manuscript.parseStatus === 'COMPLETED' || manuscript.parseStatus === 'PARTIAL') &&
+       enrichmentRun?.status === 'COMPLETED' && (
+        <div className="mb-8">
+          <VerifyClaimsButton
+            manuscriptId={manuscript.id}
+            enrichmentStatus={enrichmentRun?.status}
+            verificationStatus={verificationStatus}
           />
         </div>
       )}
@@ -140,6 +188,7 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
         <CitationTable
           citations={manuscript.inTextCitations}
           manuscriptId={manuscript.id}
+          verificationResults={verificationResults}
         />
       </div>
     </div>
