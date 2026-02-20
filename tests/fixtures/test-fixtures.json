@@ -1,0 +1,76 @@
+{
+  "fixtures": [
+    {
+      "id": "full-text-pmc",
+      "category": "FULL_TEXT_AVAILABLE",
+      "doi": "10.1186/1471-2105-15-293",
+      "pmid": "25176396",
+      "pmcid": "PMC4153948",
+      "title": "Sample bioinformatics article with PMC full text",
+      "expectedSource": "PMC_OAI",
+      "expectedMinLength": 5000,
+      "hasFullText": true
+    },
+    {
+      "id": "full-text-pmc-2",
+      "category": "FULL_TEXT_AVAILABLE",
+      "doi": "10.1371/journal.pone.0001234",
+      "pmid": "17987654",
+      "pmcid": "PMC2000000",
+      "title": "PLOS ONE article with PMC access",
+      "expectedSource": "PMC_OAI",
+      "expectedMinLength": 5000,
+      "hasFullText": true
+    },
+    {
+      "id": "abstract-only-openalex",
+      "category": "ABSTRACT_ONLY",
+      "doi": "10.1038/nature12345",
+      "pmid": "23456789",
+      "title": "Nature article (likely abstract only)",
+      "expectedSource": "OPENALEX",
+      "expectedMinLength": 200,
+      "hasFullText": false
+    },
+    {
+      "id": "open-access-pdf",
+      "category": "PDF_AVAILABLE",
+      "doi": "10.7554/eLife.12345",
+      "pmid": null,
+      "title": "eLife open access article with PDF",
+      "expectedSource": "UNPAYWALL",
+      "expectedMinLength": 3000,
+      "hasFullText": true
+    },
+    {
+      "id": "paywalled-abstract",
+      "category": "ABSTRACT_ONLY",
+      "doi": "10.1016/j.cell.2020.01.001",
+      "pmid": "32000000",
+      "title": "Cell journal article (likely paywalled)",
+      "expectedSource": "PUBMED",
+      "expectedMinLength": 200,
+      "hasFullText": false
+    },
+    {
+      "id": "recent-pubmed",
+      "category": "ABSTRACT_ONLY",
+      "doi": null,
+      "pmid": "36000000",
+      "title": "Recent PubMed article (PMID only)",
+      "expectedSource": "PUBMED",
+      "expectedMinLength": 150,
+      "hasFullText": false
+    },
+    {
+      "id": "not-found",
+      "category": "NOT_FOUND",
+      "doi": "10.9999/invalid.doi.12345",
+      "pmid": "99999999",
+      "title": "Invalid DOI/PMID (should fail all sources)",
+      "expectedSource": null,
+      "expectedMinLength": 0,
+      "hasFullText": false
+    }
+  ]
+}
