@@ -312,11 +312,23 @@ export function CitationTable({ citations, manuscriptId, verificationResults = [
                       {verificationResult ? (
                         <div className="space-y-2">
                           {getVerificationBadge(verificationResult)}
-                          {verificationResult.confidence !== null && (
-                            <div className="text-xs text-muted-foreground">
-                              {Math.round(verificationResult.confidence * 100)}% confidence
-                            </div>
-                          )}
+                          {(() => {
+                            const meta = verificationResult.metadata as any;
+                            if (meta?.isError) {
+                              return <div className="text-xs text-gray-400">Verification error</div>;
+                            }
+                            const level = meta?.confidenceLevel;
+                            if (level === 'high') {
+                              return <div className="text-xs text-green-700">High confidence</div>;
+                            }
+                            if (level === 'medium') {
+                              return <div className="text-xs text-yellow-700">Medium confidence</div>;
+                            }
+                            if (level === 'low') {
+                              return <div className="text-xs text-red-700">Low confidence</div>;
+                            }
+                            return null;
+                          })()}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -368,15 +380,26 @@ export function CitationTable({ citations, manuscriptId, verificationResults = [
                           {verificationResult.evidenceSnippets && (
                             <div className="bg-white p-3 rounded border border-gray-200 mb-3">
                               <p className="text-xs font-semibold text-gray-600 mb-1">Evidence Quote:</p>
-                              <blockquote className="text-sm italic border-l-2 border-gray-300 pl-3">
-                                {(() => {
-                                  const snippets = verificationResult.evidenceSnippets as any;
-                                  if (snippets?.snippets?.[0]?.text) {
-                                    return snippets.snippets[0].text;
-                                  }
-                                  return 'No specific evidence snippet available';
-                                })()}
-                              </blockquote>
+                              {(() => {
+                                const snippetsData = verificationResult.evidenceSnippets as any;
+                                const evidence: Array<{ text: string }> = snippetsData?.snippets ?? [];
+                                if (evidence.length === 0) {
+                                  return (
+                                    <blockquote className="text-sm italic border-l-2 border-gray-300 pl-3">
+                                      No specific evidence snippet available
+                                    </blockquote>
+                                  );
+                                }
+                                return (
+                                  <div className="space-y-2">
+                                    {evidence.map((snippet, i) => (
+                                      <blockquote key={i} className="text-sm italic border-l-2 border-gray-300 pl-3">
+                                        {snippet.text}
+                                      </blockquote>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
                             </div>
                           )}
 

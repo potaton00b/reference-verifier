@@ -8,13 +8,11 @@ import { useToast } from '@/hooks/use-toast';
 
 interface VerifyClaimsButtonProps {
   manuscriptId: string;
-  enrichmentStatus?: string;
   verificationStatus?: string | null;
 }
 
 export function VerifyClaimsButton({
   manuscriptId,
-  enrichmentStatus,
   verificationStatus,
 }: VerifyClaimsButtonProps) {
   const [isLoading, setIsLoading] = useState(false);
@@ -63,18 +61,14 @@ export function VerifyClaimsButton({
   };
 
   // Button states
-  const isEnrichmentComplete = enrichmentStatus === 'COMPLETED';
   const isVerificationRunning =
     verificationStatus === 'RUNNING' || verificationStatus === 'QUEUED';
   const isVerificationComplete = verificationStatus === 'SUCCEEDED';
-  const isDisabled =
-    !isEnrichmentComplete || isVerificationRunning || isLoading || isVerificationComplete;
+  const isDisabled = isVerificationRunning || isLoading || isVerificationComplete;
 
   // Button text
   let buttonText = 'Start Claim Verification';
-  if (!isEnrichmentComplete) {
-    buttonText = 'Complete enrichment first';
-  } else if (isVerificationRunning) {
+  if (isVerificationRunning) {
     buttonText = 'Verification in progress...';
   } else if (isLoading) {
     buttonText = 'Starting verification...';
@@ -93,7 +87,7 @@ export function VerifyClaimsButton({
       {(isLoading || isVerificationRunning) && (
         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
       )}
-      {!isLoading && !isVerificationRunning && isEnrichmentComplete && (
+      {!isLoading && !isVerificationRunning && (
         <FlaskConical className="mr-2 h-4 w-4" />
       )}
       {buttonText}

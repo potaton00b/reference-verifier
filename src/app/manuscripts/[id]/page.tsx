@@ -168,12 +168,10 @@ export default async function ManuscriptPage({ params }: { params: Promise<{ id:
       )}
 
       {/* Verify Claims Button */}
-      {(manuscript.parseStatus === 'COMPLETED' || manuscript.parseStatus === 'PARTIAL') &&
-       enrichmentRun?.status === 'COMPLETED' && (
+      {(manuscript.parseStatus === 'COMPLETED' || manuscript.parseStatus === 'PARTIAL') && (
         <div className="mb-8">
           <VerifyClaimsButton
             manuscriptId={manuscript.id}
-            enrichmentStatus={enrichmentRun?.status}
             verificationStatus={verificationStatus}
           />
         </div>

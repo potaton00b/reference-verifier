@@ -448,17 +448,6 @@ export async function startClaimVerification(manuscriptId: string) {
       };
     }
 
-    // Check if enrichment is complete
-    const metadata = manuscript.metadata as any;
-    const enrichmentRun = metadata?.enrichmentRun;
-
-    if (!enrichmentRun || enrichmentRun.status !== 'COMPLETED') {
-      return {
-        success: false,
-        error: 'Reference enrichment must be completed before verification',
-      };
-    }
-
     // Check if verification is already running
     const existingRun = await db.verificationRun.findFirst({
       where: {
@@ -505,7 +494,7 @@ export async function startClaimVerification(manuscriptId: string) {
     console.log(`[startClaimVerification] Created verification run: ${verificationRun.id}`);
 
     // Start background verification (non-blocking)
-    startBackgroundVerification(manuscriptId);
+    startBackgroundVerification(manuscriptId, verificationRun.id);
 
     revalidatePath(`/manuscripts/${manuscriptId}`);
 
